@@ -7,7 +7,7 @@ Loaded by `/build` when the change first runs, and before anything ships. Every 
 ## 1. Intent: the owner's decisions are settled before work starts
 
 1. **Every edge the run will meet is ruled in the brief.** Before asking, read the brief as the reader who wants the edge case decided for them, once. Each edge it leaves open is a decision added to the brief, not a ruling made mid-run. Stop at that one read: a second pass that finds at most one more item ends it. [lessons: 42, S3]
-2. **The owner reads the real thing, whole.** Anything the owner approves is the rendered page, the real screen or the real text people will receive, never a summary of it or a drawing that cannot render. A page rewritten whole is read whole again. [lessons: 26, U1]
+2. **The owner reads the real thing, whole.** Anything the owner approves is the rendered page, the real screen or the real text people will receive, never a summary of it or a drawing that cannot render. When the change carries someone else's design, that person signs off a staged view of it before users see it, and the brief names them. A page rewritten whole is read whole again. [lessons: 26, U1]
 3. **The owner can follow every word.** Each decision, finding and hole is said in plain sentences: what it is, what happens, and why it matters. A point the owner cannot follow is rewritten before it is ruled. [lessons: 15]
 4. **The brief holds only what decides or proves.** No section restates another. A section that caught nothing in past builds is not added. [lessons: 27]
 

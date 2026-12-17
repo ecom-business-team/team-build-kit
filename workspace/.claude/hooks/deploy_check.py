@@ -2,8 +2,9 @@
 """PreToolUse hook: the pre-deploy check. Refuses a command-line production deploy that would ship
 something nobody chose to ship.
 
-A command-line deploy (`railway up`, `vercel --prod`) ships the folder it runs in, not a commit.
-Before one runs, this hook looks at that folder and refuses the command (exit 2, the reasons on
+A command-line deploy (`railway up`, `vercel --prod`) ships a folder, not a commit. For `vercel --prod`
+that is the folder it runs in; for `railway up` it is the path the command names, else the nearest
+folder at or above it that the Railway CLI has linked. Before one runs, this hook looks at that folder and refuses the command (exit 2, the reasons on
 stderr, which Claude reads) when any of these is true:
 
   1. the folder holds uncommitted changes            -> they would ship
@@ -27,6 +28,41 @@ WRAPPERS = {"command", "exec", "time", "nohup", "npx", "bunx", "pnpm", "dlx", "-
 VERCEL_NOT_A_DEPLOY = {"ls", "list", "inspect", "logs", "env", "alias", "domains", "whoami", "link", "pull",
                        "project", "projects", "teams", "switch", "login", "logout", "certs", "dns", "bisect"}
 FETCH_SECONDS, RUFF_SECONDS = 8, 25
+RAILWAY_VALUE_FLAGS = {"-s", "--service", "-e", "--environment", "-p", "--project", "-m", "--message"}
+
+
+def _railway_linked(here):
+    """The folder `railway up` with no path uploads: the nearest folder at or above `here` that the Railway
+    CLI has linked (its config's projectPath), else `here`. A worktree inside a linked checkout is not linked
+    itself, so Railway uploads the checkout, whatever the worktree holds (2026-11-26, 2026-11-28, 2026-12-03)."""
+    cfg = os.environ.get("DEPLOY_CHECK_RAILWAY_CONFIG") or os.path.expanduser("~/.railway/config.json")
+    try:
+        with open(cfg) as f:
+            linked = {os.path.realpath(p.get("projectPath") or k) for k, p in (json.load(f).get("projects") or {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return here
+    probe = os.path.realpath(here)
+    while True:
+        if probe in linked:
+            return probe
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return here
+        probe = parent
+
+
+def _railway_folder(words, here):
+    """The folder a `railway up` command uploads: its path argument when it names one, else the linked folder."""
+    args, i = words[2:], 0
+    while i < len(args):
+        a = args[i]
+        if a in RAILWAY_VALUE_FLAGS:
+            i += 2
+            continue
+        if not a.startswith("-"):
+            return os.path.normpath(os.path.join(here, os.path.expanduser(a)))
+        i += 1
+    return _railway_linked(here)
 
 
 def _segments(command):
@@ -65,7 +101,7 @@ def _strip(seg):
 
 
 def deploys(command, cwd):
-    """Every production deploy in the command: (folder it runs in, the words, skip requested)."""
+    """Every production deploy in the command: (folder it ships, the words, skip requested, folder it runs in)."""
     out, here = [], cwd
     try:
         segs = list(_segments(command))
@@ -82,7 +118,8 @@ def deploys(command, cwd):
                      (words[0] == "vercel" and "--prod" in words and
                       not (len(words) > 1 and words[1] in VERCEL_NOT_A_DEPLOY)))
         if is_deploy and "--help" not in words and "-h" not in words:
-            out.append((here, "railway up" if words[0] == "railway" else "vercel --prod", "DEPLOY_CHECK=skip" in env))
+            folder = _railway_folder(words, here) if words[0] == "railway" else here
+            out.append((folder, "railway up" if words[0] == "railway" else "vercel --prod", "DEPLOY_CHECK=skip" in env, here))
     return out
 
 
@@ -139,12 +176,15 @@ def main():
     if "railway" not in command and "vercel" not in command:
         return 0
     refused = []
-    for folder, what, skip in deploys(command, payload.get("cwd") or os.getcwd()):
+    for folder, what, skip, here in deploys(command, payload.get("cwd") or os.getcwd()):
         if skip:
             continue
         found = problems(folder)
         if found:
-            refused.append(f"[Deploy check] `{what}` in {folder} was not run:\n" + "\n".join(f"  - {p}" for p in found))
+            where = (f"`{what}` run in {here} uploads {folder} (the folder the Railway CLI has linked; name the "
+                     f"folder to ship as `railway up <path> --path-as-root`), and was not run"
+                     if os.path.realpath(folder) != os.path.realpath(here) else f"`{what}` in {folder} was not run")
+            refused.append(f"[Deploy check] {where}:\n" + "\n".join(f"  - {p}" for p in found))
     if refused:
         sys.stderr.write("\n".join(refused) + "\nTo ship the folder exactly as it is, tell the owner what will ship, and on "
                          "their yes put DEPLOY_CHECK=skip in front of the deploy command.\n")
